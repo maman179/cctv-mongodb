@@ -7,7 +7,8 @@ node_modules/
 !.env.example
 
 # Vendor
-public/js/vendor/
+public/vendor/
+public/js/sweetalert/
 
 # Video Recording
 *.mp4
@@ -15,6 +16,7 @@ public/js/vendor/
 
 # MediaMTX Configuration
 mediamtx.yml
+mediamtx.exe
 
 # Logs
 logs/
