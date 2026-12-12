@@ -1,14 +1,23 @@
-import Camera from "../model/cameras.js";
-import Streaming from "../model/streamings.js";
-import Group from "../model/groups.js";
+import mongoose from "mongoose";
+
+import Camera from "../models/cameras.js";
+import Streaming from "../models/streamings.js";
+import Group from "../models/groups.js";
+import GroupDetail from "../models/groupdetails.js";
+import UserCamera from "../models/usercameras.js";
+
 import { reloadFFmpeg } from "../services/ffmpegService.js";
 
 // GET FORM ADD STREAMING
 export const addStreamingPage = async (req, res) => {
   try {
-    const cameras = await Camera.find({
-      account: req.session.user.username,
-    });
+    const userId = req.session.user.id;
+
+    const userCameras = await UserCamera.find({ userId })
+      .populate("cameraId")
+      .lean();
+
+    const cameras = userCameras.map((item) => item.cameraId).filter(Boolean);
 
     res.render("add-streaming.ejs", {
       layout: "layouts/admin-layouts.ejs",
@@ -23,44 +32,48 @@ export const addStreamingPage = async (req, res) => {
   }
 };
 
-// POST SAVE STREAMING
+// ======================================
+// SAVE STREAMING
+// ======================================
 export const saveStreaming = async (req, res) => {
   try {
-    const { name, location, groups } = req.body;
+    const { name, location } = req.body;
 
-    // Filter nilai null, undefined, dan kosong
-    const groupsList = (Array.isArray(groups) ? groups : [groups]).filter(
-      (id) => id && id.trim() !== "",
-    );
-
-    const streaming = new Streaming({
+    await Streaming.create({
       name,
       location,
-      groups: groupsList,
       userId: req.session.user.id,
     });
-
-    await streaming.save();
 
     req.flash("msg", "Streaming berhasil ditambahkan");
 
     res.redirect("/");
   } catch (err) {
     console.error("ERROR SAVE STREAMING:", err);
+
     req.flash("msg", "Gagal menyimpan streaming");
     res.redirect("/add-streaming");
   }
 };
 
-// HAPUS STREAMING DAN SEMUA GROUP
+// ======================================
+// DELETE STREAMING
+// ======================================
 export const deleteStreaming = async (req, res) => {
   try {
-    const id = req.params.id;
+    const userId = req.session.user.id;
+    const streamId = req.params.id;
 
-    // Cari streaming milik user
+    if (!mongoose.Types.ObjectId.isValid(streamId)) {
+      return res.status(400).json({
+        success: false,
+        message: "ID streaming tidak valid",
+      });
+    }
+
     const stream = await Streaming.findOne({
-      _id: id,
-      userId: req.session.user.id,
+      _id: streamId,
+      userId,
     });
 
     if (!stream) {
@@ -70,16 +83,27 @@ export const deleteStreaming = async (req, res) => {
       });
     }
 
-    // Hapus seluruh group yang terhubung
+    // Ambil semua group milik streaming ini
+    const groups = await Group.find({
+      streamingId: stream._id,
+    }).select("_id");
+
+    const groupIds = groups.map((group) => group._id);
+
+    // Hapus detail group
+    await GroupDetail.deleteMany({
+      groupId: { $in: groupIds },
+    });
+
+    // Hapus group
     await Group.deleteMany({
-      _id: { $in: stream.groups },
-      userId: req.session.user.id,
+      streamingId: stream._id,
     });
 
     // Hapus streaming
     await Streaming.deleteOne({
-      _id: id,
-      userId: req.session.user.id,
+      _id: stream._id,
+      userId,
     });
 
     await reloadFFmpeg();
@@ -89,7 +113,7 @@ export const deleteStreaming = async (req, res) => {
       message: "Streaming dan seluruh group berhasil dihapus",
     });
   } catch (error) {
-    console.error("Delete Streaming:", error);
+    console.error("DELETE STREAMING:", error);
 
     res.status(500).json({
       success: false,
@@ -98,186 +122,111 @@ export const deleteStreaming = async (req, res) => {
   }
 };
 
-// TAMPIL FORM TAMBAH GROUP
-export const addGroupForm = async (req, res) => {
-  try {
-    const stream = await Streaming.findById(req.params.id);
-
-    if (!stream) {
-      return res.status(404).send("Streaming tidak ditemukan");
-    }
-
-    const cameras = await Camera.find({
-      account: req.session.user.username,
-    });
-
-    res.render("streaming-detail.ejs", {
-      stream,
-      cameras,
-      layout: "layouts/admin-layouts.ejs",
-      title: "Tambah Group",
-      msg: req.flash("msg2"),
-    });
-  } catch (error) {
-    console.error(error);
-    res.status(500).send("Gagal membuka halaman tambah group");
-  }
-};
-
-// PROSES TAMBAH GROUP
-export const saveGroup = async (req, res) => {
-  try {
-    const streamId = req.params.id;
-    const { name, description, cameraIds } = req.body;
-
-    // Pastikan cameraIds berupa array
-    const camArray = (
-      Array.isArray(cameraIds) ? cameraIds : [cameraIds]
-    ).filter((id) => id && String(id).trim() !== "");
-
-    // Buat Group baru
-    const newGroup = await Group.create({
-      name,
-      description,
-      cameras: camArray,
-      userId: req.session.user.id,
-    });
-
-    // Tambahkan Group ke Streaming
-    const stream = await Streaming.findByIdAndUpdate(
-      streamId,
-      { $push: { groups: newGroup._id } },
-      { new: true },
-    );
-
-    if (!stream) {
-      await Group.findByIdAndDelete(newGroup._id);
-      req.flash("msg", "Streaming tidak ditemukan");
-      return res.redirect("/");
-    }
-
-    // Reload FFmpeg
-    await reloadFFmpeg();
-    req.flash("msg2", "Group berhasil dibuat dan kamera ditambahkan!");
-    res.redirect("/");
-  } catch (error) {
-    console.error(error);
-    req.flash("msg", "Terjadi kesalahan.");
-    res.redirect("/");
-  }
-};
-
-// VIEW DATA GROUP DALAM STREAMING
+// ======================================
+// VIEW STREAMING
+// ======================================
 export const viewStreaming = async (req, res) => {
   try {
-    const Stream = await Streaming.findOne({
-      _id: req.params.id,
-      userId: req.session.user.id,
-    }).populate("groups");
+    const userId = req.session.user.id;
+    const streamId = req.params.id;
 
-    if (!Stream) {
+    if (!mongoose.Types.ObjectId.isValid(streamId)) {
+      return res.status(400).send("ID streaming tidak valid");
+    }
+
+    const stream = await Streaming.findOne({
+      _id: streamId,
+      userId,
+    }).lean();
+
+    if (!stream) {
       return res.status(404).send("Streaming tidak ditemukan");
     }
+
+    // Ambil semua group milik streaming
+    const groups = await Group.find({
+      streamingId: stream._id,
+    }).lean();
+
+    // Ambil kamera yang dimiliki user
+    const userCameras = await UserCamera.find({
+      userId,
+    })
+      .populate("cameraId")
+      .lean();
+
+    // Hanya ambil kamera yang masih tersedia
+    const cameras = userCameras
+      .filter((item) => item.cameraId)
+      .map((item) => item.cameraId);
+
+    const Stream = {
+      ...stream,
+      groups,
+    };
 
     res.render("view-streaming", {
       layout: "layouts/admin-layouts",
       title: "Detail Group",
       Stream,
+      cameras,
       msg: req.flash("msg"),
     });
   } catch (error) {
-    console.error("View Streaming:", error);
+    console.error("VIEW STREAMING:", error);
     res.status(500).send("Gagal menampilkan detail streaming");
   }
 };
 
-// HAPUS GROUP DALAM STREAMING
-export const deleteGroupFromStreaming = async (req, res) => {
-  try {
-    const streamId = req.params.streamId;
-    const groupId = req.body.groupId?.trim();
-
-    if (!groupId) {
-      req.flash("msg", "Group ID tidak ditemukan");
-      return res.redirect(`/view/${streamId}`);
-    }
-
-    // Pastikan streaming milik user
-    const stream = await Streaming.findOne({
-      _id: streamId,
-      userId: req.session.user.id,
-    });
-
-    if (!stream) {
-      return res.status(404).send("Streaming tidak ditemukan");
-    }
-
-    // Pastikan group memang terhubung dengan streaming
-    const groupExists = stream.groups.some((id) => id.toString() === groupId);
-
-    if (!groupExists) {
-      req.flash("msg", "Group tidak ditemukan dalam streaming");
-      return res.redirect(`/view/${streamId}`);
-    }
-
-    // Lepaskan group dari streaming
-    await Streaming.updateOne(
-      {
-        _id: streamId,
-        userId: req.session.user.id,
-      },
-      {
-        $pull: { groups: groupId },
-      },
-    );
-
-    // Hapus dokumen group
-    await Group.deleteOne({
-      _id: groupId,
-      userId: req.session.user.id,
-    });
-
-    await reloadFFmpeg();
-
-    req.flash("msg", "Group berhasil dihapus");
-
-    res.redirect(`/view/${streamId}`);
-  } catch (error) {
-    console.error("Delete Group:", error);
-    req.flash("msg", "Gagal menghapus group");
-    res.redirect(`/view/${req.params.streamId}`);
-  }
-};
-
+// ======================================
 // API CAMERA BERDASARKAN STREAMING
+// ======================================
 export const getCamerasByStream = async (req, res) => {
   try {
-    const userId = req.session.user?.id;
+    const userId = req.session.user.id;
+    const streamId = req.params.streamId;
 
-    if (!userId) {
-      return res.status(401).json({
-        error: "Unauthorized",
+    if (!mongoose.Types.ObjectId.isValid(streamId)) {
+      return res.status(400).json({
+        error: "ID streaming tidak valid",
       });
     }
 
     const stream = await Streaming.findOne({
-      _id: req.params.streamId,
+      _id: streamId,
       userId,
-    }).populate({
-      path: "groups",
-      populate: {
-        path: "cameras",
-      },
     });
 
     if (!stream) {
       return res.status(404).json({
-        error: "Streaming not found",
+        error: "Streaming tidak ditemukan",
       });
     }
 
-    // Ambil seluruh kamera dari setiap group
-    const cameras = stream.groups.flatMap((group) => group.cameras);
+    // Ambil group berdasarkan streaming
+    const groups = await Group.find({
+      streamingId: stream._id,
+    }).select("_id");
+
+    const groupIds = groups.map((group) => group._id);
+
+    // Ambil kamera dari groupdetails
+    const details = await GroupDetail.find({
+      groupId: { $in: groupIds },
+    }).populate("cameraId");
+
+    // Pastikan kamera masih menjadi milik user
+    const ownedCameras = await UserCamera.find({
+      userId,
+    }).select("cameraId");
+
+    const ownedCameraIds = new Set(
+      ownedCameras.map((item) => item.cameraId.toString()),
+    );
+
+    const cameras = details
+      .map((item) => item.cameraId)
+      .filter((camera) => camera && ownedCameraIds.has(camera._id.toString()));
 
     return res.json(cameras);
   } catch (err) {
@@ -289,25 +238,22 @@ export const getCamerasByStream = async (req, res) => {
   }
 };
 
+// ======================================
 // PREVIEW STREAMING
+// ======================================
 export const previewStream = async (req, res) => {
   try {
-    if (!req.session.user) {
-      return res.redirect("/login");
-    }
-
-    const streamId = req.params.streamId;
     const userId = req.session.user.id;
+    const streamId = req.params.streamId;
+
+    if (!mongoose.Types.ObjectId.isValid(streamId)) {
+      return res.status(400).send("ID streaming tidak valid");
+    }
 
     const stream = await Streaming.findOne({
       _id: streamId,
       userId,
-    }).populate({
-      path: "groups",
-      populate: {
-        path: "cameras",
-      },
-    });
+    }).lean();
 
     if (!stream) {
       return res.render("preview-stream.ejs", {
@@ -318,12 +264,36 @@ export const previewStream = async (req, res) => {
       });
     }
 
-    // Tidak reload FFmpeg di sini.
-    // Biarkan satu pipeline berjalan untuk setiap kamera.
+    const groups = await Group.find({
+      streamingId: stream._id,
+    }).lean();
+
+    const groupIds = groups.map((group) => group._id);
+
+    const details = await GroupDetail.find({
+      groupId: { $in: groupIds },
+    }).populate("cameraId");
+
+    const ownedCameras = await UserCamera.find({
+      userId,
+    }).select("cameraId");
+
+    const ownedCameraIds = new Set(
+      ownedCameras.map((item) => item.cameraId.toString()),
+    );
+
+    const cameras = details
+      .map((item) => item.cameraId)
+      .filter((camera) => camera && ownedCameraIds.has(camera._id.toString()));
+
     return res.render("preview-stream.ejs", {
       layout: "layouts/admin-layouts.ejs",
       title: "Preview Stream",
-      stream,
+      stream: {
+        ...stream,
+        groups,
+        cameras,
+      },
       error: null,
     });
   } catch (err) {

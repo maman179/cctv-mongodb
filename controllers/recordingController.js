@@ -1,7 +1,7 @@
 import { spawn } from "child_process";
 import path from "path";
 
-import Camera from "../model/cameras.js";
+import Camera from "../models/cameras.js";
 import getUserRecordFolder from "../helpers/getUserRecordFolder.js";
 
 // ======================================

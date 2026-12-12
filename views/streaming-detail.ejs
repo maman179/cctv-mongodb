@@ -1,32 +1,101 @@
-<!-- <h3 class="text-muted mb-3">Add Group</h3> -->
+<form
+  action="/stream/<%= stream._id %>/add-group"
+  method="POST"
+  style="max-width: 400px"
+  class="p-4 bg-dark rounded"
+>
 
-<form action="/stream/<%= stream._id %>/add-group" method="POST" style="max-width: 400px" class="p-4 bg-dark rounded">
-
-  <!-- Nama Group -->
+  <!-- NAMA GROUP -->
   <div class="mb-3">
-    <label class="text-white">Nama Group</label>
-    <input type="text" name="name" class="form-control" style="max-width: 400px" required>
+
+    <label class="text-white">
+      Nama Group
+    </label>
+
+    <input
+      type="text"
+      name="name"
+      class="form-control"
+      style="max-width: 400px"
+      placeholder="Contoh: Area Depan"
+      required
+    >
+
   </div>
 
-  <!-- Deskripsi -->
+  <!-- DESKRIPSI -->
   <div class="mb-3">
-    <label class="text-white">Deskripsi</label>
-    <input type="text" name="description" class="form-control" style="max-width: 400px">
+
+    <label class="text-white">
+      Deskripsi
+    </label>
+
+    <input
+      type="text"
+      name="description"
+      class="form-control"
+      style="max-width: 400px"
+      placeholder="Keterangan group"
+    >
+
   </div>
 
-  <!-- Pilih Kamera -->
+  <!-- PILIH KAMERA -->
   <div class="mb-3">
-    <label class="text-white">Pilih Kamera</label>
-    <select class="form-select" name="cameraIds" style="max-width: 400px" required>
-      <% cameras.forEach(cam => { %>
-        <option value="<%= cam._id %>">
-          <%= cam.name %> - <%= cam.ip %>
-        </option>
-      <% }) %>
-    </select>
+
+    <label class="text-white">
+      Pilih Kamera
+    </label>
+
+    <% if (cameras && cameras.length > 0) { %>
+
+      <select
+        class="form-select"
+        name="cameraIds"
+        style="max-width: 400px"
+        multiple
+        size="6"
+        required
+      >
+
+        <% cameras.forEach(cam => { %>
+
+          <option value="<%= cam._id %>">
+            <%= cam.name %> - <%= cam.ip %>
+          </option>
+
+        <% }) %>
+
+      </select>
+
+      <small class="text-white-50">
+        Tekan Ctrl untuk memilih beberapa kamera.
+      </small>
+
+    <% } else { %>
+
+      <div class="alert alert-warning">
+        Belum ada kamera. Silakan tambahkan kamera terlebih dahulu.
+      </div>
+
+    <% } %>
+
   </div>
 
-  <button type="submit" class="btn btn-outline-primary">Add Group</button>
-  <a class="btn btn-outline-danger" href="/">Cancel</a>
+  <!-- BUTTON -->
+  <button
+    type="submit"
+    class="btn btn-outline-primary"
+    <%= !cameras || cameras.length === 0 ? "disabled" : "" %>
+  >
+    Add Group
+  </button>
+
+  <a
+    class="btn btn-outline-danger"
+    href="/view/<%= stream._id %>"
+  >
+    Cancel
+  </a>
 
 </form>

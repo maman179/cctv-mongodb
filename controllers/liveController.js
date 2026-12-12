@@ -1,4 +1,4 @@
-import Camera from "../model/cameras.js";
+import Camera from "../models/cameras.js";
 
 // Halaman Live Streaming
 export const live = async (req, res) => {

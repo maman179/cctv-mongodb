@@ -28,7 +28,7 @@ router.get("/", authRequired, cameraList);
 router.get("/scan", authRequired, scanCamera);
 router.get("/scan/progress", authRequired, getScanProgress);
 
-// TAMBAH CAMERA MANUAL
+// TAMBAH KAMERA MANUAL
 router.get("/camera/add-manual", authRequired, addManualCameraForm);
 
 router.post(
@@ -38,20 +38,20 @@ router.post(
   saveManualCamera,
 );
 
-// TAMBAH CAMERA VIA SCAN
+// TAMBAH KAMERA VIA SCAN
 router.get("/camera/add/:id", authRequired, addScannedCameraForm);
 
 router.post("/camera", authRequired, validateScannedCamera, saveScannedCamera);
 
-// EDIT CAMERA
-router.get("/camera/edit/:name", authRequired, editCameraForm);
+// EDIT KAMERA
+router.get("/camera/edit/:id", authRequired, editCameraForm);
 
 router.put("/camera/update", authRequired, validateUpdateCamera, updateCamera);
 
-// DETAIL CAMERA
+// DETAIL KAMERA
 router.get("/camera/:id", authRequired, cameraDetail);
 
-// DELETE CAMERA
+// HAPUS KAMERA
 router.delete("/camera/:id", authRequired, deleteCamera);
 
 export default router;

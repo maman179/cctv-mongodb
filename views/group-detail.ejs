@@ -1,0 +1,231 @@
+<!-- NOTIFIKASI -->
+<% if (msg && msg.length !== 0) { %>
+  <script>
+    Swal.fire({
+      icon: 'success',
+      title: 'Berhasil',
+      text: '<%= msg[0] %>',
+      timer: 2000,
+      showConfirmButton: false
+    });
+  </script>
+<% } %>
+
+<div class="container-fluid mt-3">
+
+  <!-- HEADER -->
+  <div class="card border-0 shadow-sm rounded-3">
+
+    <div class="card-header bg-info text-white d-flex justify-content-between align-items-center flex-wrap">
+
+      <div>
+        <h5 class="mb-1">
+          Detail Group: <%= group.groupname %>
+        </h5>
+
+        <small>
+          Streaming: <%= stream.name %>
+        </small>
+      </div>
+
+      <a href="/view/<%= stream._id %>"
+         class="btn btn-light btn-sm">
+        <i class="bi bi-arrow-left"></i>
+        Kembali
+      </a>
+
+    </div>
+
+    <!-- INFORMASI GROUP -->
+    <div class="card-body">
+
+      <div class="row">
+
+        <div class="col-md-6 mb-2">
+          <strong>Nama Group:</strong>
+          <%= group.groupname %>
+        </div>
+
+        <div class="col-md-6 mb-2">
+          <strong>Jumlah Kamera:</strong>
+          <%= cameras.length %>
+        </div>
+
+        <% if (group.description) { %>
+          <div class="col-md-12 mb-2">
+            <strong>Deskripsi:</strong>
+            <%= group.description %>
+          </div>
+        <% } %>
+
+      </div>
+
+    </div>
+
+  </div>
+
+
+  <!-- DAFTAR KAMERA -->
+  <div class="card border-0 shadow-sm rounded-3 mt-3">
+
+    <div class="card-header bg-light">
+
+      <h5 class="mb-0">
+        <i class="bi bi-camera-video"></i>
+        Daftar Kamera
+      </h5>
+
+    </div>
+
+    <% if (!cameras || cameras.length === 0) { %>
+
+      <div class="p-4 text-center">
+
+        <h5 class="text-muted">
+          Belum ada kamera dalam group ini
+        </h5>
+
+        <img
+          src="/img/drone-bg-white.png"
+          class="img-offline"
+        >
+
+      </div>
+
+    <% } else { %>
+
+      <div class="table-responsive">
+
+        <table class="table table-striped table-bordered mb-0">
+
+          <thead class="text-muted">
+
+            <tr>
+              <th class="text-center">No</th>
+              <th>Nama Kamera</th>
+              <th class="text-center">IP Address</th>
+              <th class="text-center">Port</th>
+              <th>Manufacturer</th>
+              <th>Model</th>
+              <th class="text-center">Aksi</th>
+            </tr>
+
+          </thead>
+
+          <tbody>
+
+            <% cameras.forEach((camera, index) => { %>
+
+              <tr>
+
+                <td class="text-center">
+                  <%= index + 1 %>
+                </td>
+
+                <td>
+                  <strong><%= camera.name %></strong>
+                </td>
+
+                <td class="text-center">
+                  <%= camera.ip %>
+                </td>
+
+                <td class="text-center">
+                  <%= camera.port %>
+                </td>
+
+                <td>
+                  <%= camera.manufacturer || "-" %>
+                </td>
+
+                <td>
+                  <%= camera.model || "-" %>
+                </td>
+
+                <td class="text-center">
+
+                  <a
+                    href="/camera/<%= camera._id %>"
+                    class="btn btn-primary btn-sm"
+                  >
+                    <i class="bi bi-info-circle"></i>
+                    Detail
+                  </a>
+
+                  <button
+                    onclick="removeCamera('<%= camera._id %>')"
+                    class="btn btn-danger btn-sm"
+                  >
+                    <i class="bi bi-trash"></i>
+                    Keluarkan
+                  </button>
+
+                </td>
+
+              </tr>
+
+            <% }) %>
+
+          </tbody>
+
+        </table>
+
+      </div>
+
+    <% } %>
+
+  </div>
+
+</div>
+
+
+<!-- FORM HAPUS KAMERA -->
+<form
+  id="removeCameraForm"
+  method="POST"
+  action=""
+  style="display:none;"
+>
+  <input
+    type="hidden"
+    name="cameraId"
+    id="removeCameraId"
+  >
+</form>
+
+
+<script>
+
+function removeCamera(cameraId) {
+
+  Swal.fire({
+
+    title: "Keluarkan Kamera?",
+    text: "Kamera hanya akan dikeluarkan dari group ini. Data kamera tetap tersimpan.",
+    icon: "warning",
+
+    showCancelButton: true,
+
+    confirmButtonColor: "#d9534f",
+    cancelButtonColor: "#0275d8",
+
+    confirmButtonText: "Ya, Keluarkan",
+    cancelButtonText: "Batal"
+
+  }).then((result) => {
+
+    if (!result.isConfirmed) return;
+
+    const form = document.getElementById("removeCameraForm");
+
+    document.getElementById("removeCameraId").value = cameraId;
+
+    form.action = `/group/<%= group._id %>/camera/delete`;
+
+    form.submit();
+
+  });
+
+}
+
+</script>

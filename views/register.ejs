@@ -3,38 +3,71 @@
   Swal.fire({
     icon: "error",
     title: "Gagal Registrasi",
-    html: `
-      <% errors.forEach(e => { %>
-        <div><%= e.msg %></div>
-      <% }); %>
-    `,
-    showConfirmButton: false,
-    timer: 2000,
+    html: `<%= errors.map(e => e.msg).join("<br>") %>`,
+    showConfirmButton: true,
+    width: "350px"
+  });
+</script>
+<% } %>
+
+<% if (typeof error !== "undefined" && error.length > 0) { %>
+<script>
+  Swal.fire({
+    icon: "error",
+    title: "Registrasi Gagal",
+    text: "<%= error[0] %>",
     width: "350px"
   });
 </script>
 <% } %>
 
 <div class="center login-container">
-    <h1 class="center login-title">Register</h1>
-  <form method="post" action="/register">
+
+  <h1 class="center login-title">Register</h1>
+
+  <form method="POST" action="/register">
+
     <div class="inputbox">
-      <input type="text" name="username" required="required">
+      <input
+        type="text"
+        name="username"
+        value="<%= typeof old !== 'undefined' ? old.username || '' : '' %>"
+        required
+      >
       <span>Username</span>
     </div>
+
     <div class="inputbox">
-      <input type="text" name="email" required="required">
+      <input
+        type="email"
+        name="email"
+        value="<%= typeof old !== 'undefined' ? old.email || '' : '' %>"
+        required
+      >
       <span>Email</span>
     </div>
+
     <div class="inputbox">
-      <input type="password" name="password" required="required">
+      <input
+        type="password"
+        name="password"
+        required
+      >
       <span>Password</span>
     </div>
+
     <div class="inputbox">
-      <button class="btn btn-outline-success btn-login">Register</button>
+      <button
+        type="submit"
+        class="btn btn-outline-success btn-login"
+      >
+        Register
+      </button>
     </div>
-  <div class="links">
+
+    <div class="links">
       <a href="/login">Login</a>
-  </div>
+    </div>
+
   </form>
 </div>

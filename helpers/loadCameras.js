@@ -1,15 +1,22 @@
-import Camera from "../model/cameras.js";
+import Camera from "../models/cameras.js";
+import UserCamera from "../models/usercameras.js";
 
 async function loadCameras() {
   try {
-    const cameras = await Camera.find();
+    const cameras = await UserCamera.find().populate("cameraId").lean();
 
-    console.log(`📸 Berhasil memuat ${cameras.length} kamera`);
+    const result = cameras
+      .filter((item) => item.cameraId)
+      .map((item) => ({
+        ...item.cameraId,
+        userId: item.userId,
+      }));
 
-    return cameras;
+    console.log(`Berhasil memuat ${result.length} kamera`);
+
+    return result;
   } catch (error) {
-    console.error("❌ Gagal load kamera:", error);
-
+    console.error("Gagal load kamera:", error);
     throw error;
   }
 }

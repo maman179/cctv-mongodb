@@ -6,12 +6,13 @@ import {
   login,
   registerPage,
   register,
+  logout,
   reactLogin,
   reactMe,
   reactLogout,
 } from "../controllers/authController.js";
 
-import User from "../model/users.js";
+import User from "../models/users.js";
 
 const router = express.Router();
 
@@ -20,25 +21,7 @@ router.get("/login", loginPage);
 router.post("/login", login);
 
 // ================= LOGOUT =================
-router.post("/logout", (req, res) => {
-  req.session.destroy((err) => {
-    if (err) {
-      console.error("Logout error:", err);
-
-      return res.status(500).json({
-        success: false,
-        message: "Gagal mengakhiri sesi",
-      });
-    }
-
-    res.clearCookie("connect.sid");
-
-    return res.json({
-      success: true,
-      message: "Berhasil logout",
-    });
-  });
-});
+router.post("/logout", logout);
 
 // ================= REGISTER =================
 
@@ -51,14 +34,15 @@ router.post(
   [
     // Validasi username
     body("username")
+      .trim()
       .notEmpty()
       .withMessage("Username wajib diisi")
       .custom(async (value) => {
-        const duplikat = await User.findOne({
+        const duplicate = await User.findOne({
           username: value,
         });
 
-        if (duplikat) {
+        if (duplicate) {
           throw new Error("Username sudah ada");
         }
 
@@ -67,16 +51,17 @@ router.post(
 
     // Validasi email
     body("email")
+      .trim()
       .notEmpty()
       .withMessage("Email wajib diisi")
       .isEmail()
       .withMessage("Format email tidak valid")
       .custom(async (value) => {
-        const duplikat = await User.findOne({
+        const duplicate = await User.findOne({
           email: value,
         });
 
-        if (duplikat) {
+        if (duplicate) {
           throw new Error("Email sudah terdaftar");
         }
 
@@ -93,7 +78,7 @@ router.post(
   register,
 );
 
-// API AUTH REACT
+// ================= API AUTH REACT =================
 router.post("/api/auth/login", reactLogin);
 router.get("/api/auth/me", reactMe);
 router.post("/api/auth/logout", reactLogout);

@@ -18,38 +18,38 @@ async function init() {
     card.innerHTML = `
       <div class="cam-card">
         <div class="cam-header">
-          <span class="esp-status" id="esp-status-${cam.id}">⚪ Unknown
+          <span class="esp-status" id="esp-status-${cam._id}">⚪ Unknown
         </div>
 
         <div class="canvas-wrap">
 
   <iframe 
-    id="frame-${cam.id}" 
+    id="frame-${cam._id}" 
     src="" 
     allow="autoplay; fullscreen"
     style="width:100%; height:100%; border:none;">
   </iframe>
 
-  <div class="loading-overlay" id="loading-${cam.id}">Loading video...</div>
+  <div class="loading-overlay" id="loading-${cam._id}">Loading video...</div>
 
-  <div class="rec-indicator" id="rec-${cam.id}" style="display:none;">
+  <div class="rec-indicator" id="rec-${cam._id}" style="display:none;">
     REC
   </div>
 
   <!-- LIVE indicator -->
-  <div class="live-indicator" id="live-${cam.id}" style="display:none;">
+  <div class="live-indicator" id="live-${cam._id}" style="display:none;">
   📡 LIVE - ${cam.name}
 </div>
 
 </div>
 
         <div class="actions">
-          <button id="btn-preview-${cam.id}"><i class="bi bi-play-fill"></i>ON CAM</button>
-          <button id="btn-stop-${cam.id}" disabled><i class="bi bi-stop-circle-fill"></i> OFF CAM</button>
-          <button id="btn-rec-${cam.id}" disabled><i class="bi bi-record-circle-fill"></i> Rec</button>
-          <button id="btn-stoprec-${cam.id}" disabled><i class="bi bi-stop-circle"></i> Stop</button>
-          <button id="btn-espon-${cam.id}" disabled>🔌 POMPA ON</button>
-          <button id="btn-espoff-${cam.id}" disabled>⚡ POMPA OFF</button>
+          <button id="btn-preview-${cam._id}"><i class="bi bi-play-fill"></i>ON CAM</button>
+          <button id="btn-stop-${cam._id}" disabled><i class="bi bi-stop-circle-fill"></i> OFF CAM</button>
+          <button id="btn-rec-${cam._id}" disabled><i class="bi bi-record-circle-fill"></i> Rec</button>
+          <button id="btn-stoprec-${cam._id}" disabled><i class="bi bi-stop-circle"></i> Stop</button>
+          <button id="btn-espon-${cam._id}" disabled>🔌 POMPA ON</button>
+          <button id="btn-espoff-${cam._id}" disabled>⚡ POMPA OFF</button>
         </div>
       </div>
     `;
@@ -64,9 +64,9 @@ async function updateESPStatus(cam) {
     const res = await fetch(`/api/esp/status?ip=${cam.ip_esp}`);
     const data = await res.json();
 
-    const el = document.getElementById(`esp-status-${cam.id}`);
-    const btnOn = document.getElementById(`btn-espon-${cam.id}`);
-    const btnOff = document.getElementById(`btn-espoff-${cam.id}`);
+    const el = document.getElementById(`esp-status-${cam._id}`);
+    const btnOn = document.getElementById(`btn-espon-${cam._id}`);
+    const btnOff = document.getElementById(`btn-espoff-${cam._id}`);
 
     if (!el || !btnOn || !btnOff) return;
 
@@ -92,16 +92,16 @@ async function updateESPStatus(cam) {
 }
 
 function setupCamera(cam, card) {
-  const frame = card.querySelector(`#frame-${cam.id}`);
-  const loader = card.querySelector(`#loading-${cam.id}`);
-  const liveIndicator = card.querySelector(`#live-${cam.id}`);
+  const frame = card.querySelector(`#frame-${cam._id}`);
+  const loader = card.querySelector(`#loading-${cam._id}`);
+  const liveIndicator = card.querySelector(`#live-${cam._id}`);
 
-  const btnPreview = card.querySelector(`#btn-preview-${cam.id}`);
-  const btnStop = card.querySelector(`#btn-stop-${cam.id}`);
-  const btnRec = card.querySelector(`#btn-rec-${cam.id}`);
-  const btnStopRec = card.querySelector(`#btn-stoprec-${cam.id}`);
-  const btnEspOn = card.querySelector(`#btn-espon-${cam.id}`);
-  const btnEspOff = card.querySelector(`#btn-espoff-${cam.id}`);
+  const btnPreview = card.querySelector(`#btn-preview-${cam._id}`);
+  const btnStop = card.querySelector(`#btn-stop-${cam._id}`);
+  const btnRec = card.querySelector(`#btn-rec-${cam._id}`);
+  const btnStopRec = card.querySelector(`#btn-stoprec-${cam._id}`);
+  const btnEspOn = card.querySelector(`#btn-espon-${cam._id}`);
+  const btnEspOff = card.querySelector(`#btn-espoff-${cam._id}`);
 
   setInterval(() => {
     updateESPStatus(cam);
@@ -114,18 +114,18 @@ function setupCamera(cam, card) {
 
   // detect offline
   setInterval(() => {
-    const frame = document.getElementById(`frame-${cam.id}`);
+    const frame = document.getElementById(`frame-${cam._id}`);
     if (frame && frame.contentWindow.location.href === "about:blank") {
-      frame.src = `http://${location.hostname}:8889/cam${cam.id}`;
+      frame.src = `http://${location.hostname}:8889/cam${cam._id}`;
     }
   }, 5000);
 
   let showREC = false;
-  const recIndicator = document.getElementById(`rec-${cam.id}`);
+  const recIndicator = document.getElementById(`rec-${cam._id}`);
 
   function startCam() {
     loader.style.display = "flex";
-    frame.src = `http://${location.hostname}:8889/cam${cam.id}`;
+    frame.src = `http://${location.hostname}:8889/cam${cam._id}`;
 
     try {
       fetch(`/api/esp/off?ip=${cam.ip_esp}`);
@@ -164,7 +164,7 @@ function setupCamera(cam, card) {
   btnPreview.addEventListener("click", startCam);
   btnStop.addEventListener("click", stopCam);
   btnRec.addEventListener("click", async () => {
-    await fetch(`/start-record/${cam.id}`);
+    await fetch(`/start-record/${cam._id}`);
 
     showREC = true;
 
@@ -178,7 +178,7 @@ function setupCamera(cam, card) {
   });
 
   btnStopRec.addEventListener("click", async () => {
-    await fetch(`/stop-record/${cam.id}`);
+    await fetch(`/stop-record/${cam._id}`);
 
     showREC = false;
 

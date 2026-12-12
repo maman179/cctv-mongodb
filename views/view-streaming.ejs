@@ -1,61 +1,287 @@
- <% if (msg.length !== 0) { %>
-        <script>
-          Swal.fire({
-            icon: 'success',
-            title: 'Berhasil',
-            text: '<%= msg %>',
-            customClass: {
-               popup: 'swal-small'
-            },
-            timer: 2000,
-            showConfirmButton: false
-          });
-        </script>
-      <% } %>
-      
- <% if (Stream.groups.length < 1) { %>
-        <div id ="no-camera" class="p-4 text-center">
-          <h2 class="text-muted">Group Not Found<img src="/img/drone-bg-white.png" class="img-offline"></h4>
-        </div>
-      <% } else { %>
+<% if (msg && msg.length !== 0) { %>
+  <script>
+    Swal.fire({
+      icon: 'success',
+      title: 'Berhasil',
+      text: '<%= msg[0] %>',
+      customClass: {
+        popup: 'swal-small'
+      },
+      timer: 2000,
+      showConfirmButton: false
+    });
+  </script>
+<% } %>
+
 <div class="container-fluid mt-3" id="list">
+
   <div class="card border-0 rounded-0 shadow-sm w-100">
+
     <div class="card-header bg-info text-white d-flex justify-content-between align-items-center flex-wrap">
-      <h5 class="mb-0">Detail Stream : <%= Stream.name %> [<%= Stream.location %>]</h5>
+
+      <h5 class="mb-0">
+        Detail Stream :
+        <%= Stream.name %>
+        [<%= Stream.location || "-" %>]
+      </h5>
+
+      <a href="/stream/<%= Stream._id %>/add-group"
+         class="btn btn-light btn-sm">
+        <i class="bi bi-plus-circle"></i> Add Group
+      </a>
+
     </div>
-     
-        <div class="table-responsive mt-3" id="table-container">
-          <table class="table table-striped table-bordered mb-0 datatable">
-            <thead class="text-muted mt-3">
-              <tr>
-                <th class="text-center">No</th>
-                <th class="text-center">Group Id</th>
-                <th class="text-center">Nama Group</th>
-                <th class="text-center">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              <% Stream.groups.forEach((group, index) => { %>
+
+    <% if (!Stream.groups || Stream.groups.length < 1) { %>
+
+      <div id="no-camera" class="p-4 text-center">
+        <h2 class="text-muted">Group Not Found</h2>
+        <img src="/img/drone-bg-white.png" class="img-offline">
+      </div>
+
+    <% } else { %>
+
+      <div class="table-responsive mt-3" id="table-container">
+
+        <table class="table table-striped table-bordered mb-0 datatable">
+
+          <thead class="text-muted">
+            <tr>
+              <th class="text-center">No</th>
+              <th class="text-center">Group Id</th>
+              <th class="text-center">Nama Group</th>
+              <th class="text-center">Aksi</th>
+            </tr>
+          </thead>
+
+          <tbody>
+
+            <% Stream.groups.forEach((group, index) => { %>
+
               <tr>
 
-                <td class="text-center"><%= index + 1 %></td>
-                <td class="text-center"><%= group._id %></td>
-                <td class="text-center"><%= group.name %></td>
                 <td class="text-center">
-                     <form action="/view/group/delete/<%= Stream._id %>" method="POST">  
-                    <a href="/camera/<%= group._id %>" class="btn btn-primary badge">
-                    <i class="bi bi-info-circle"></i> Detail</a> 
-                  <input type="hidden" name="groupId" value="<%= group._id %>">
-                        <button type="submit" class="btn btn-danger badge"><i class="bi bi-trash"></i>Delete</button>
-                    </form>      
+                  <%= index + 1 %>
                 </td>
-                
+
+                <td class="text-center">
+                  <%= group._id %>
+                </td>
+
+                <td class="text-center">
+                  <%= group.groupname %>
+                </td>
+
+                <td class="text-center">
+
+                  <!-- DETAIL -->
+                  <a href="/group/<%= group._id %>"
+                     class="btn btn-primary badge">
+                    <i class="bi bi-info-circle"></i> Detail
+                  </a>
+
+                  <!-- TAMBAH KAMERA -->
+                  <button
+                    type="button"
+                    class="btn btn-success badge"
+                    data-bs-toggle="modal"
+                    data-bs-target="#modalCamera<%= group._id %>">
+                    <i class="bi bi-camera-video"></i> Add Camera
+                  </button>
+
+                  <!-- DELETE GROUP -->
+                  <form
+                    action="/view/group/delete/<%= Stream._id %>"
+                    method="POST"
+                    class="d-inline"
+                    onsubmit="return confirmDeleteGroup(event)"
+                  >
+
+                    <input
+                      type="hidden"
+                      name="groupId"
+                      value="<%= group._id %>"
+                    >
+
+                    <button type="submit"
+                            class="btn btn-danger badge">
+                      <i class="bi bi-trash"></i>
+                      Delete
+                    </button>
+
+                  </form>
+
+                </td>
+
               </tr>
-              <% }) %>
-            </tbody>
-          </table>
-        </div>
-      <% } %>
+
+              <!-- MODAL TAMBAH KAMERA -->
+              <div
+                class="modal fade"
+                id="modalCamera<%= group._id %>"
+                tabindex="-1"
+                aria-hidden="true">
+
+                <div class="modal-dialog modal-dialog-centered">
+
+                  <div class="modal-content">
+
+                    <form
+                      action="/group/<%= group._id %>/camera/add"
+                      method="POST">
+
+                      <div class="modal-header bg-success text-white">
+
+                        <h5 class="modal-title">
+                          <i class="bi bi-camera-video"></i>
+                          Tambah Kamera
+                        </h5>
+
+                        <button
+                          type="button"
+                          class="btn-close btn-close-white"
+                          data-bs-dismiss="modal">
+                        </button>
+
+                      </div>
+
+                      <div class="modal-body">
+
+                        <p>
+                          Tambahkan kamera ke group:
+                          <strong><%= group.groupname %></strong>
+                        </p>
+
+                        <% if (cameras && cameras.length > 0) { %>
+
+                         <label class="form-label fw-bold">
+  Pilih Kamera
+</label>
+
+<div class="border rounded p-3"
+     style="max-height: 250px; overflow-y: auto;">
+
+  <% if (cameras && cameras.length > 0) { %>
+
+    <% cameras.forEach((cam) => { %>
+
+      <div class="form-check mb-2">
+
+        <input
+          class="form-check-input"
+          type="checkbox"
+          name="cameraIds"
+          value="<%= cam._id %>"
+          id="camera-<%= group._id %>-<%= cam._id %>"
+        >
+
+        <label
+          class="form-check-label"
+          for="camera-<%= group._id %>-<%= cam._id %>">
+
+          <strong><%= cam.name %></strong>
+          <br>
+          <small class="text-muted">
+            <%= cam.ip %>
+          </small>
+
+        </label>
+
+      </div>
+
+    <% }) %>
+
+  <% } else { %>
+
+    <div class="alert alert-warning mb-0">
+      Belum ada kamera yang terdaftar.
     </div>
-  </div>
+
+  <% } %>
+
 </div>
+
+<small class="text-muted">
+  Centang satu atau beberapa kamera yang ingin ditambahkan.
+</small>
+                        <% } else { %>
+
+                          <div class="alert alert-warning mb-0">
+                            <i class="bi bi-exclamation-triangle"></i>
+                            Belum ada kamera yang terdaftar.
+                          </div>
+
+                        <% } %>
+
+                      </div>
+
+                      <div class="modal-footer">
+
+                        <button
+                          type="button"
+                          class="btn btn-secondary"
+                          data-bs-dismiss="modal">
+                          Batal
+                        </button>
+
+                        <% if (cameras && cameras.length > 0) { %>
+
+                          <button
+                            type="submit"
+                            class="btn btn-success">
+                            <i class="bi bi-plus-circle"></i>
+                            Tambahkan
+                          </button>
+
+                        <% } %>
+
+                      </div>
+
+                    </form>
+
+                  </div>
+
+                </div>
+
+              </div>
+
+            <% }) %>
+
+          </tbody>
+
+        </table>
+
+      </div>
+
+    <% } %>
+
+  </div>
+
+</div>
+
+<script>
+function confirmDeleteGroup(event) {
+
+  event.preventDefault();
+
+  const form = event.target;
+
+  Swal.fire({
+    title: "Hapus Group?",
+    text: "Group dan relasi kamera di dalamnya akan dihapus.",
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonColor: "#d9534f",
+    cancelButtonColor: "#0275d8",
+    confirmButtonText: "Ya, Hapus",
+    cancelButtonText: "Batal"
+  }).then((result) => {
+
+    if (result.isConfirmed) {
+      form.submit();
+    }
+
+  });
+
+}
+</script>

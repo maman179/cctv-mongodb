@@ -5,50 +5,58 @@ import {
   saveStreaming,
   deleteStreaming,
   viewStreaming,
-  deleteGroupFromStreaming,
-  addGroupForm,
-  saveGroup,
   getCamerasByStream,
   previewStream,
 } from "../controllers/streamingController.js";
+
+import {
+  addGroupForm,
+  saveGroup,
+  deleteGroupFromStreaming,
+  viewGroup,
+  removeCameraFromGroup,
+  addCameraToGroup,
+} from "../controllers/groupController.js";
 
 import { authRequired } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-// ADD STREAMING
-
-// Form tambah streaming
+// STREAMING
 router.get("/add-streaming", authRequired, addStreamingPage);
 
-// Proses tambah streaming
 router.post("/save-streaming", authRequired, saveStreaming);
 
-// GROUP STREAMING
+router.delete("/stream/:id", authRequired, deleteStreaming);
 
-// Tampilkan form tambah group
+router.get("/view/:id", authRequired, viewStreaming);
+
+// GROUP
+
 router.get("/stream/:id/add-group", authRequired, addGroupForm);
 
-// Proses tambah group
 router.post("/stream/:id/add-group", authRequired, saveGroup);
 
-// Hapus group dalam streaming
+router.post("/group/:groupId/camera/add", authRequired, addCameraToGroup);
+
 router.post(
   "/view/group/delete/:streamId",
   authRequired,
   deleteGroupFromStreaming,
 );
 
-// VIEW STREAMING
-router.get("/view/:id", authRequired, viewStreaming);
+router.get("/group/:id", authRequired, viewGroup);
 
-// Hapus streaming
-router.delete("/stream/:id", authRequired, deleteStreaming);
+router.post(
+  "/group/:groupId/camera/delete",
+  authRequired,
+  removeCameraFromGroup,
+);
 
-// PREVIEW STREAMING
+// PREVIEW
 router.get("/stream/:streamId/preview", authRequired, previewStream);
 
-// API CAMERA BERDASARKAN STREAMING
+// API CAMERA
 router.get("/api/stream/:streamId/cameras", authRequired, getCamerasByStream);
 
 export default router;

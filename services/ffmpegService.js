@@ -1,22 +1,19 @@
 import { spawn } from "child_process";
 import { WebSocketServer } from "ws";
 
-import Camera from "../model/cameras.js";
-import Group from "../model/groups.js";
+import Camera from "../models/cameras.js";
+import GroupDetail from "../models/groupdetails.js";
 
 // Penyimpanan FFmpeg dan WebSocket setiap kamera
 const ffmpegMap = new Map();
 const wssMap = new Map();
 
-// Ambil ID kamera secara konsisten
+// ID KAMERA
 function getCameraId(cam) {
-  return String(cam._id ?? cam.id);
+  return String(cam._id);
 }
 
-// ==================================================
 // START PIPELINE 1 KAMERA
-// ==================================================
-
 export function startCameraPipeline(cam) {
   const camId = getCameraId(cam);
 
@@ -26,7 +23,7 @@ export function startCameraPipeline(cam) {
   }
 
   if (!cam.rtsp1) {
-    console.log(`⚠️ RTSP kamera ${camId} tidak tersedia`);
+    console.log(`RTSP kamera ${camId} tidak tersedia`);
     return;
   }
 
@@ -38,10 +35,10 @@ export function startCameraPipeline(cam) {
   wssMap.set(camId, wss);
 
   wss.on("connection", (ws) => {
-    console.log(`🔌 Client terhubung ke kamera ${camId}`);
+    console.log(`Client terhubung ke kamera ${camId}`);
 
     ws.on("close", () => {
-      console.log(`🔌 Client terputus dari kamera ${camId}`);
+      console.log(`Client terputus dari kamera ${camId}`);
     });
   });
 
@@ -65,7 +62,7 @@ export function startCameraPipeline(cam) {
     "-",
   ];
 
-  console.log(`🎞️ Start FFmpeg kamera ${camId}`);
+  console.log(`Start FFmpeg kamera ${camId}`);
 
   const ff = spawn("ffmpeg", args, {
     stdio: ["ignore", "pipe", "pipe"],
@@ -75,7 +72,7 @@ export function startCameraPipeline(cam) {
 
   // Error FFmpeg
   ff.on("error", (err) => {
-    console.error(`❌ FFmpeg ${camId}:`, err.message);
+    console.error(`FFmpeg ${camId}:`, err.message);
 
     if (ffmpegMap.get(camId) === ff) {
       ffmpegMap.delete(camId);
@@ -93,15 +90,14 @@ export function startCameraPipeline(cam) {
 
   // FFmpeg berhenti
   ff.on("close", (code) => {
-    console.log(`⛔ FFmpeg kamera ${camId} berhenti. Code: ${code}`);
+    console.log(`FFmpeg kamera ${camId} berhenti. Code: ${code}`);
 
-    // Jangan menghapus proses baru jika proses lama baru saja berhenti
     if (ffmpegMap.get(camId) === ff) {
       ffmpegMap.delete(camId);
     }
   });
 
-  // Kirim frame ke client kamera terkait
+  // Kirim frame ke client
   ff.stdout.on("data", (chunk) => {
     wss.clients.forEach((client) => {
       if (client.readyState === 1) {
@@ -115,10 +111,7 @@ export function startCameraPipeline(cam) {
   });
 }
 
-// ==================================================
 // STOP PIPELINE 1 KAMERA
-// ==================================================
-
 export function stopCameraPipeline(camId) {
   camId = String(camId);
 
@@ -126,14 +119,13 @@ export function stopCameraPipeline(camId) {
   const wss = wssMap.get(camId);
 
   if (ff) {
-    console.log(`⛔ Stop FFmpeg kamera ${camId}`);
+    console.log(`Stop FFmpeg kamera ${camId}`);
 
     ff.kill("SIGTERM");
     ffmpegMap.delete(camId);
   }
 
   if (wss) {
-    // Tutup semua client
     wss.clients.forEach((client) => {
       client.terminate();
     });
@@ -143,25 +135,22 @@ export function stopCameraPipeline(camId) {
   }
 }
 
-// ==================================================
 // START SEMUA KAMERA
-// ==================================================
-
 export async function startAllCameraPipelines() {
-  const cameras = await Camera.find().sort({ id: 1 });
+  const cameras = await Camera.find();
 
   for (const cam of cameras) {
     startCameraPipeline(cam);
   }
 
-  console.log(`✅ ${cameras.length} kamera berhasil diproses`);
+  console.log(`${cameras.length} kamera berhasil diproses`);
 
   return cameras.length;
 }
 
 // RELOAD SEMUA KAMERA
 export async function reloadFFmpeg() {
-  console.log("♻️ Reloading semua FFmpeg pipelines...");
+  console.log("Reloading semua FFmpeg pipelines...");
 
   // Hentikan seluruh pipeline
   for (const camId of [...ffmpegMap.keys()]) {
@@ -169,41 +158,46 @@ export async function reloadFFmpeg() {
   }
 
   // Ambil kamera terbaru
-  const cameras = await Camera.find().sort({ id: 1 });
+  const cameras = await Camera.find();
 
   // Jalankan kembali
   for (const cam of cameras) {
     startCameraPipeline(cam);
   }
 
-  console.log("✅ Semua kamera berhasil di-reload");
+  console.log("Semua kamera berhasil di-reload");
 
   return cameras.length;
 }
 
 // RELOAD KAMERA BERDASARKAN GROUP
 export async function reloadFFmpegByGroup(groupId) {
-  console.log(`♻️ Reload FFmpeg Group: ${groupId}`);
+  console.log(`Reload FFmpeg Group: ${groupId}`);
 
-  const group = await Group.findById(groupId).populate("cameras");
+  // Ambil kamera berdasarkan groupdetails
+  const details = await GroupDetail.find({
+    groupId: groupId,
+  }).populate("cameraId");
 
-  if (!group) {
-    console.log("❌ Group tidak ditemukan");
+  if (!details.length) {
+    console.log("Group tidak memiliki kamera");
     return false;
   }
 
+  const cameras = details.map((item) => item.cameraId).filter(Boolean);
+
   // Stop pipeline kamera dalam grup
-  for (const cam of group.cameras) {
+  for (const cam of cameras) {
     const camId = getCameraId(cam);
 
     stopCameraPipeline(camId);
   }
 
   // Start kembali pipeline kamera dalam grup
-  for (const cam of group.cameras) {
+  for (const cam of cameras) {
     startCameraPipeline(cam);
 
-    console.log(`✅ Pipeline started: ${getCameraId(cam)}`);
+    console.log(`Pipeline started: ${getCameraId(cam)}`);
   }
 
   return true;

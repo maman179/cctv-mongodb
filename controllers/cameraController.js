@@ -1,19 +1,55 @@
 import onvif from "node-onvif";
-import Camera from "../model/cameras.js";
+import mongoose from "mongoose";
+
+import Camera from "../models/cameras.js";
+import UserCamera from "../models/usercameras.js";
+import Group from "../models/groups.js";
+import GroupDetail from "../models/groupdetails.js";
+import Streaming from "../models/streamings.js";
+
 import { body, validationResult } from "express-validator";
-import getNextSequence from "../helpers/getNextSequence.js";
+
 import { restartMediaMTX } from "../services/mediamtxService.js";
 import { reloadFFmpeg } from "../services/ffmpegService.js";
 
 // STATUS SCAN ONVIF
 const scanStatus = new Map();
 
-// Halaman daftar kamera
+// AMBIL USER ID
+function getUserId(req) {
+  return req.session.user?.id || req.session.user?._id;
+}
+
+// AMBIL KAMERA MILIK USER
+async function getUserCamera(cameraId, userId) {
+  if (!mongoose.Types.ObjectId.isValid(cameraId)) {
+    return null;
+  }
+
+  const ownership = await UserCamera.findOne({
+    userId,
+    cameraId,
+  });
+
+  if (!ownership) {
+    return null;
+  }
+
+  return Camera.findById(cameraId);
+}
+
+// DAFTAR KAMERA
 export const cameraList = async (req, res) => {
   try {
-    const cameras = await Camera.find({
-      account: req.session.user.username,
-    });
+    const userId = getUserId(req);
+
+    const userCameras = await UserCamera.find({ userId })
+      .populate("cameraId")
+      .lean();
+
+    const cameras = userCameras
+      .filter((item) => item.cameraId)
+      .map((item) => item.cameraId);
 
     res.render("camera.ejs", {
       layout: "layouts/admin-layouts.ejs",
@@ -32,9 +68,17 @@ export const cameraList = async (req, res) => {
 // VALIDASI TAMBAH KAMERA MANUAL
 export const validateManualCamera = [
   body("name").custom(async (value, { req }) => {
+    const userId = getUserId(req);
+
+    const ownedCameras = await UserCamera.find({ userId })
+      .select("cameraId")
+      .lean();
+
+    const cameraIds = ownedCameras.map((item) => item.cameraId);
+
     const duplicate = await Camera.findOne({
+      _id: { $in: cameraIds },
       name: value,
-      account: req.session.user.username,
     });
 
     if (duplicate) {
@@ -45,9 +89,17 @@ export const validateManualCamera = [
   }),
 
   body("ip").custom(async (value, { req }) => {
+    const userId = getUserId(req);
+
+    const ownedCameras = await UserCamera.find({ userId })
+      .select("cameraId")
+      .lean();
+
+    const cameraIds = ownedCameras.map((item) => item.cameraId);
+
     const duplicate = await Camera.findOne({
+      _id: { $in: cameraIds },
       ip: value,
-      account: req.session.user.username,
     });
 
     if (duplicate) {
@@ -68,9 +120,11 @@ export const addManualCameraForm = (req, res) => {
   });
 };
 
-// PROSES TAMBAH KAMERA MANUAL
+// SIMPAN KAMERA MANUAL
 export const saveManualCamera = async (req, res) => {
   try {
+    const userId = getUserId(req);
+
     const errors = validationResult(req);
 
     if (!errors.isEmpty()) {
@@ -88,13 +142,10 @@ export const saveManualCamera = async (req, res) => {
     const { name, ip, port, username, password, path_stream, path_rec } =
       req.body;
 
-    const id = await getNextSequence("cameraId");
-
     const rtsp1 = `rtsp://${username}:${password}@${ip}:${port}${path_stream}`;
     const rtsp = `rtsp://${username}:${password}@${ip}:${port}${path_rec}`;
 
-    const newCamera = {
-      id,
+    const camera = await Camera.create({
       name,
       ip,
       port,
@@ -102,11 +153,15 @@ export const saveManualCamera = async (req, res) => {
       password,
       rtsp,
       rtsp1,
-      account: req.session.user.username,
-    };
+    });
 
-    await Camera.create(newCamera);
+    // Hubungkan kamera dengan pemilik
+    await UserCamera.create({
+      userId,
+      cameraId: camera._id,
+    });
 
+    await restartMediaMTX();
     await reloadFFmpeg();
 
     req.flash("msg", "Data berhasil disimpan");
@@ -124,13 +179,24 @@ export const saveManualCamera = async (req, res) => {
 // FORM TAMBAH KAMERA HASIL SCAN
 export const addScannedCameraForm = async (req, res) => {
   try {
+    const userId = getUserId(req);
+
     const camera = await Camera.findOne({
       name: req.params.id,
-      account: req.session.user.username,
     });
 
     if (!camera) {
       return res.status(404).send("Camera not found");
+    }
+
+    // Pastikan kamera belum dimiliki user
+    const ownership = await UserCamera.findOne({
+      userId,
+      cameraId: camera._id,
+    });
+
+    if (ownership) {
+      return res.status(400).send("Camera sudah terdaftar");
     }
 
     res.render("add-camera.ejs", {
@@ -144,12 +210,18 @@ export const addScannedCameraForm = async (req, res) => {
   }
 };
 
-// VALIDASI TAMBAH KAMERA HASIL SCAN
+// VALIDASI KAMERA HASIL SCAN
 export const validateScannedCamera = [
   body("name").custom(async (value, { req }) => {
+    const userId = getUserId(req);
+
+    const owned = await UserCamera.find({ userId }).select("cameraId").lean();
+
+    const ids = owned.map((item) => item.cameraId);
+
     const duplicate = await Camera.findOne({
+      _id: { $in: ids },
       name: value,
-      account: req.session.user.username,
     });
 
     if (duplicate) {
@@ -160,9 +232,15 @@ export const validateScannedCamera = [
   }),
 
   body("ip").custom(async (value, { req }) => {
+    const userId = getUserId(req);
+
+    const owned = await UserCamera.find({ userId }).select("cameraId").lean();
+
+    const ids = owned.map((item) => item.cameraId);
+
     const duplicate = await Camera.findOne({
+      _id: { $in: ids },
       ip: value,
-      account: req.session.user.username,
     });
 
     if (duplicate) {
@@ -173,9 +251,11 @@ export const validateScannedCamera = [
   }),
 ];
 
-// PROSES SIMPAN KAMERA HASIL SCAN
+// SIMPAN KAMERA HASIL SCAN
 export const saveScannedCamera = async (req, res) => {
   try {
+    const userId = getUserId(req);
+
     const errors = validationResult(req);
 
     if (!errors.isEmpty()) {
@@ -201,29 +281,34 @@ export const saveScannedCamera = async (req, res) => {
       password,
       SerialNumber,
       FirmwareVersion,
+      manufacturer,
+      model,
     } = req.body;
-
-    const id = await getNextSequence("cameraId");
 
     const rtsp = `${protocol}://${username}:${password}@${ip}:${port}${rec}`;
     const rtsp1 = `${protocol}://${username}:${password}@${ip}:${port}${preview}`;
 
-    const newCamera = {
-      id,
+    const camera = await Camera.create({
       name,
       ip,
       port,
       username,
       password,
-      SerialNumber,
-      FirmwareVersion,
+      serialNumber: SerialNumber,
+      firmwareVersion: FirmwareVersion,
+      manufacturer,
+      model,
       rtsp,
       rtsp1,
-      account: req.session.user.username,
-    };
+      ip_esp: "",
+    });
 
-    await Camera.create(newCamera);
+    await UserCamera.create({
+      userId,
+      cameraId: camera._id,
+    });
 
+    await restartMediaMTX();
     await reloadFFmpeg();
 
     req.flash("msg", "Data kamera berhasil disimpan!");
@@ -240,11 +325,21 @@ export const saveScannedCamera = async (req, res) => {
 
 // VALIDASI EDIT KAMERA
 export const validateUpdateCamera = [
+  body("_id").custom((value) => {
+    if (!mongoose.Types.ObjectId.isValid(value)) {
+      throw new Error("ID kamera tidak valid");
+    }
+
+    return true;
+  }),
+
   body("name").custom(async (value, { req }) => {
+    const userId = getUserId(req);
+    const owned = await UserCamera.find({ userId }).select("cameraId").lean();
+    const ids = owned.map((item) => item.cameraId);
     const duplicate = await Camera.findOne({
+      _id: { $in: ids, $ne: req.body._id },
       name: value,
-      account: req.session.user.username,
-      _id: { $ne: req.body._id },
     });
 
     if (duplicate) {
@@ -255,10 +350,12 @@ export const validateUpdateCamera = [
   }),
 
   body("ip").custom(async (value, { req }) => {
+    const userId = getUserId(req);
+    const owned = await UserCamera.find({ userId }).select("cameraId").lean();
+    const ids = owned.map((item) => item.cameraId);
     const duplicate = await Camera.findOne({
+      _id: { $in: ids, $ne: req.body._id },
       ip: value,
-      account: req.session.user.username,
-      _id: { $ne: req.body._id },
     });
 
     if (duplicate) {
@@ -272,10 +369,8 @@ export const validateUpdateCamera = [
 // FORM EDIT KAMERA
 export const editCameraForm = async (req, res) => {
   try {
-    const camera = await Camera.findOne({
-      name: req.params.name,
-      account: req.session.user.username,
-    });
+    const userId = getUserId(req);
+    const camera = await getUserCamera(req.params.id, userId);
 
     if (!camera) {
       return res.status(404).send("Camera not found");
@@ -287,14 +382,15 @@ export const editCameraForm = async (req, res) => {
       camera,
     });
   } catch (error) {
-    console.error(error);
+    console.error("ERROR EDIT CAMERA:", error);
     res.status(500).send("Gagal membuka halaman edit kamera");
   }
 };
 
-// PROSES UPDATE KAMERA
+// UPDATE KAMERA
 export const updateCamera = async (req, res) => {
   try {
+    const userId = getUserId(req);
     const errors = validationResult(req);
 
     if (!errors.isEmpty()) {
@@ -306,16 +402,24 @@ export const updateCamera = async (req, res) => {
       });
     }
 
+    const cameraId = req.body._id;
+    const ownership = await UserCamera.findOne({
+      userId,
+      cameraId,
+    });
+
+    if (!ownership) {
+      req.flash("error", "Kamera tidak ditemukan");
+      return res.redirect("/list");
+    }
+
     const { name, ip, port, username, password, ip_esp } = req.body;
 
     const rtsp1 = `rtsp://${username}:${password}@${ip}:${port}/tcp/av0_1`;
     const rtsp = `rtsp://${username}:${password}@${ip}:${port}/tcp/av0_0`;
 
-    const camera = await Camera.findOneAndUpdate(
-      {
-        _id: req.body._id,
-        account: req.session.user.username,
-      },
+    await Camera.findByIdAndUpdate(
+      cameraId,
       {
         name,
         ip,
@@ -331,11 +435,6 @@ export const updateCamera = async (req, res) => {
         runValidators: true,
       },
     );
-
-    if (!camera) {
-      req.flash("error", "Kamera tidak ditemukan");
-      return res.redirect("/list");
-    }
 
     await restartMediaMTX();
     await reloadFFmpeg();
@@ -355,18 +454,61 @@ export const updateCamera = async (req, res) => {
 // HAPUS KAMERA
 export const deleteCamera = async (req, res) => {
   try {
-    const id = req.params.id;
+    const userId = getUserId(req);
+    const cameraId = req.params.id;
 
-    const result = await Camera.deleteOne({
-      id: id,
-      account: req.session.user.username,
+    if (!mongoose.Types.ObjectId.isValid(cameraId)) {
+      return res.status(400).json({
+        success: false,
+        message: "ID kamera tidak valid",
+      });
+    }
+
+    const ownership = await UserCamera.findOne({
+      userId,
+      cameraId,
     });
 
-    if (result.deletedCount === 0) {
+    if (!ownership) {
       return res.status(404).json({
         success: false,
         message: "Camera not found",
       });
+    }
+
+    // Cari streaming milik user
+    const streamings = await Streaming.find({ userId }).select("_id").lean();
+
+    const streamingIds = streamings.map((item) => item._id);
+
+    // Cari group milik user
+    const groups = await Group.find({
+      streamingId: { $in: streamingIds },
+    })
+      .select("_id")
+      .lean();
+
+    const groupIds = groups.map((item) => item._id);
+
+    // Hapus relasi kamera dari group milik user
+    await GroupDetail.deleteMany({
+      cameraId,
+      groupId: { $in: groupIds },
+    });
+
+    // Hapus kepemilikan kamera
+    await UserCamera.deleteOne({
+      userId,
+      cameraId,
+    });
+
+    // Hapus dokumen kamera jika tidak ada pemilik lain
+    const remainingOwners = await UserCamera.countDocuments({
+      cameraId,
+    });
+
+    if (remainingOwners === 0) {
+      await Camera.findByIdAndDelete(cameraId);
     }
 
     await restartMediaMTX();
@@ -388,16 +530,16 @@ export const deleteCamera = async (req, res) => {
   }
 };
 
+// DETAIL KAMERA
 export const cameraDetail = async (req, res) => {
   try {
-    const camera = await Camera.findOne({
-      id: req.params.id,
-      account: req.session.user.username,
-    });
+    const userId = getUserId(req);
+
+    const camera = await getUserCamera(req.params.id, userId);
 
     if (!camera) {
       req.flash("msg", "Data kamera tidak ditemukan.");
-      return res.redirect("/camera");
+      return res.redirect("/list");
     }
 
     res.render("detail.ejs", {
@@ -414,15 +556,15 @@ export const cameraDetail = async (req, res) => {
 
 // SCAN KAMERA ONVIF
 export const scanCamera = async (req, res) => {
+  const userId = getUserId(req);
   const username = req.session.user?.username;
 
-  if (!username) {
+  if (!userId || !username) {
     return res.status(401).send("Unauthorized");
   }
 
-  const currentScan = scanStatus.get(username);
+  const currentScan = scanStatus.get(String(userId));
 
-  // Cegah scan bersamaan pada akun yang sama
   if (currentScan?.scanning) {
     return res.json({
       status: "busy",
@@ -430,46 +572,43 @@ export const scanCamera = async (req, res) => {
     });
   }
 
-  scanStatus.set(username, {
+  scanStatus.set(String(userId), {
     scanning: true,
     progress: 0,
     message: "Memulai scan kamera ONVIF...",
   });
 
-  console.log(`🔍 Memulai scan kamera ONVIF: ${username}`);
+  console.log(`Memulai scan kamera ONVIF: ${username}`);
 
-  // Kredensial default ONVIF
   const onvifUsername = "";
   const onvifPassword = "";
 
   let savedCount = 0;
 
   try {
-    // AMBIL KAMERA YANG SUDAH TERDAFTAR
-    const existingCameras = await Camera.find({
-      account: username,
-    });
+    // Ambil kamera milik user
+    const owned = await UserCamera.find({ userId }).populate("cameraId").lean();
 
-    // Simpan IP kamera yang sudah ada
-    const existingIPs = new Set(existingCameras.map((camera) => camera.ip));
+    const existingIPs = new Set(
+      owned.filter((item) => item.cameraId).map((item) => item.cameraId.ip),
+    );
 
-    // SCAN DEVICE ONVIF
+    // Scan perangkat ONVIF
     const devices = await new Promise((resolve) => {
       let finished = false;
       const foundDevices = [];
 
-      const finish = (devicesFound) => {
+      const finish = (result) => {
         if (finished) return;
 
         finished = true;
         clearTimeout(timer);
 
-        resolve(devicesFound);
+        resolve(result);
       };
 
       const timer = setTimeout(() => {
-        console.log("⏱️ Timeout scan ONVIF 30 detik");
-
+        console.log("Timeout scan ONVIF 30 detik");
         finish(foundDevices);
       }, 30000);
 
@@ -483,49 +622,42 @@ export const scanCamera = async (req, res) => {
           finish(foundDevices);
         })
         .catch((err) => {
-          console.warn("⚠️ ONVIF Probe Error:", err.message);
-
+          console.warn("ONVIF Probe Error:", err.message);
           finish(foundDevices);
         });
     });
 
-    console.log(`📸 Ditemukan ${devices.length} perangkat`);
+    console.log(`Ditemukan ${devices.length} perangkat`);
 
-    // UPDATE PROGRESS
-    const totalDevices = devices.length;
-
-    scanStatus.set(username, {
+    scanStatus.set(String(userId), {
       scanning: true,
       progress: 10,
-      message: `Ditemukan ${totalDevices} perangkat. Memproses kamera...`,
+      message: `Ditemukan ${devices.length} perangkat. Memproses kamera...`,
     });
 
-    // PROSES SETIAP KAMERA
+    const totalDevices = devices.length;
+
     for (let i = 0; i < devices.length; i++) {
       const cam = devices[i];
 
       try {
-        if (!cam.xaddrs || cam.xaddrs.length === 0) {
-          continue;
-        }
+        if (!cam.xaddrs?.length) continue;
 
-        // Ambil IP kamera
-        let ipAddress = "unknown";
+        let ipAddress;
 
         try {
-          const parsed = new URL(cam.xaddrs[0]);
-          ipAddress = parsed.hostname;
+          ipAddress = new URL(cam.xaddrs[0]).hostname;
         } catch {
           continue;
         }
 
-        // CEK DUPLIKAT IP
+        // Cek kamera milik user sendiri
         if (existingIPs.has(ipAddress)) {
-          console.log(`⚠️ Kamera sudah terdaftar: ${ipAddress}`);
+          console.log(`Kamera sudah terdaftar: ${ipAddress}`);
           continue;
         }
 
-        // INIT ONVIF DEVICE
+        // Init ONVIF
         const device = new onvif.OnvifDevice({
           xaddr: cam.xaddrs[0],
           user: onvifUsername,
@@ -536,57 +668,46 @@ export const scanCamera = async (req, res) => {
 
         const info = device.getInformation();
 
-        // AMBIL PROFILE CAMERA
+        // Ambil profile
         const profilesResponse = await device.services.media.getProfiles();
 
         const profiles = profilesResponse.data.GetProfilesResponse.Profiles;
 
-        if (!profiles || profiles.length === 0) {
-          console.warn(`⚠️ Profile tidak ditemukan: ${ipAddress}`);
+        if (!profiles?.length) {
+          console.warn(`Profile tidak ditemukan: ${ipAddress}`);
           continue;
         }
 
-        // Profile pertama untuk recording
         const profileToken1 = profiles[0].$?.token;
+        const profileToken2 = profiles[1]?.$?.token || profileToken1;
 
-        // Profile kedua untuk preview, jika tersedia
-        const profileToken2 = profiles[1]?.$?.token || profiles[0].$?.token;
-
-        // AMBIL RTSP RECORD
+        // RTSP recording
         const uriResponse1 = await device.services.media.getStreamUri({
           ProfileToken: profileToken1,
           Protocol: "RTSP",
         });
 
-        // AMBIL RTSP PREVIEW
+        // RTSP preview
         const uriResponse2 = await device.services.media.getStreamUri({
           ProfileToken: profileToken2,
           Protocol: "RTSP",
         });
 
         const uri = uriResponse1.data.GetStreamUriResponse.MediaUri.Uri;
+
         const uri1 = uriResponse2.data.GetStreamUriResponse.MediaUri.Uri;
 
-        console.log("RTSP RECORD:", uri);
-        console.log("RTSP PREVIEW:", uri1);
-
-        // PARSE RTSP
         const parsed1 = new URL(uri);
         const parsed2 = new URL(uri1);
 
-        const port = parsed1.port || "554";
-        const rec = parsed1.pathname;
-        const stream = parsed2.pathname;
+        const port = parsed1.port || 554;
 
-        // BUAT RTSP URL
-        const rtspRecord = `rtsp://${onvifUsername}:${onvifPassword}@${ipAddress}:${port}${rec}`;
-        const rtspPreview = `rtsp://${onvifUsername}:${onvifPassword}@${ipAddress}:${port}${stream}`;
+        const rtspRecord = `rtsp://${onvifUsername}:${onvifPassword}@${ipAddress}:${port}${parsed1.pathname}`;
 
-        // SIMPAN DATABASE
-        const cameraId = await getNextSequence("cameraId");
+        const rtspPreview = `rtsp://${onvifUsername}:${onvifPassword}@${ipAddress}:${port}${parsed2.pathname}`;
 
-        await Camera.create({
-          id: cameraId,
+        // Simpan kamera baru
+        const camera = await Camera.create({
           name: cam.name || info.Model || "ONVIF Camera",
           ip: ipAddress,
           port,
@@ -599,44 +720,44 @@ export const scanCamera = async (req, res) => {
           rtsp: rtspRecord,
           rtsp1: rtspPreview,
           ip_esp: "",
-          account: username,
         });
 
-        // Tandai IP sudah terdaftar
-        existingIPs.add(ipAddress);
+        // Hubungkan dengan pemilik
+        await UserCamera.create({
+          userId,
+          cameraId: camera._id,
+        });
 
+        existingIPs.add(ipAddress);
         savedCount++;
 
-        console.log(`✅ Kamera berhasil disimpan: ${ipAddress}`);
+        console.log(`Kamera berhasil disimpan: ${ipAddress}`);
       } catch (error) {
         console.warn(
-          `⚠️ Gagal memproses kamera ${cam.name || "Unknown"}:`,
+          `Gagal memproses kamera ${cam.name || "Unknown"}:`,
           error.message,
         );
       }
 
-      // UPDATE PROGRESS
       const progress =
         totalDevices > 0 ? 10 + Math.round(((i + 1) / totalDevices) * 80) : 90;
 
-      scanStatus.set(username, {
+      scanStatus.set(String(userId), {
         scanning: true,
         progress,
         message: `Memproses kamera ${i + 1} dari ${totalDevices}`,
       });
     }
 
-    // RELOAD MEDIAMTX DAN FFMPEG
     if (savedCount > 0) {
       await restartMediaMTX();
       await reloadFFmpeg();
     }
 
-    // SELESAI SCAN
-    scanStatus.set(username, {
+    scanStatus.set(String(userId), {
       scanning: false,
       progress: 100,
-      message: `Scan selesai. ${savedCount} kamera baru berhasil ditemukan.`,
+      message: `Scan selesai. ${savedCount} kamera berhasil disimpan.`,
     });
 
     req.flash(
@@ -644,9 +765,13 @@ export const scanCamera = async (req, res) => {
       `Scan Complete, ditemukan ${devices.length} perangkat, ${savedCount} kamera baru berhasil disimpan.`,
     );
 
-    const cameras = await Camera.find({
-      account: username,
-    });
+    const userCameras = await UserCamera.find({ userId })
+      .populate("cameraId")
+      .lean();
+
+    const cameras = userCameras
+      .filter((item) => item.cameraId)
+      .map((item) => item.cameraId);
 
     return res.render("camera.ejs", {
       layout: "layouts/admin-layouts.ejs",
@@ -657,9 +782,9 @@ export const scanCamera = async (req, res) => {
       user: username,
     });
   } catch (error) {
-    console.error("❌ ERROR SCAN:", error);
+    console.error("ERROR SCAN:", error);
 
-    scanStatus.set(username, {
+    scanStatus.set(String(userId), {
       scanning: false,
       progress: 0,
       message: "Terjadi kesalahan saat scan kamera.",
@@ -673,15 +798,15 @@ export const scanCamera = async (req, res) => {
 
 // API PROGRESS SCAN
 export const getScanProgress = (req, res) => {
-  const username = req.session.user?.username;
+  const userId = getUserId(req);
 
-  if (!username) {
+  if (!userId) {
     return res.status(401).json({
       error: "Unauthorized",
     });
   }
 
-  const status = scanStatus.get(username);
+  const status = scanStatus.get(String(userId));
 
   if (!status) {
     return res.json({

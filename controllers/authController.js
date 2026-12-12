@@ -1,10 +1,6 @@
 import { validationResult } from "express-validator";
-import User from "../model/users.js";
+import User from "../models/users.js";
 import bcrypt from "bcrypt";
-import {
-  generateMediaMTX,
-  startMediaMTX,
-} from "../services/mediamtxService.js";
 
 // Halaman Login
 export const loginPage = (req, res) => {
@@ -51,15 +47,12 @@ export const login = async (req, res) => {
       id: user._id,
       username: user.username,
       email: user.email,
+      role: user.role,
     };
 
     req.flash("msg1", "Selamat datang");
 
     console.log("SESSION SET:", req.session);
-
-    // Generate dan jalankan MediaMTX
-    await generateMediaMTX();
-    await startMediaMTX();
 
     // Redirect ke dashboard
     res.redirect("/");
@@ -72,13 +65,19 @@ export const login = async (req, res) => {
 };
 
 // GET REGISTER
+// GET REGISTER
 export const registerPage = (req, res) => {
   try {
     res.render("register.ejs", {
       layout: "layouts/auth-layouts.ejs",
       title: "Registrasi",
+
+      user: req.session.user?.username || null,
+
       msg: req.flash("msg"),
       error: req.flash("error"),
+      errors: [],
+      old: {},
     });
   } catch (err) {
     console.error("ERROR REGISTER PAGE:", err);
@@ -88,13 +87,15 @@ export const registerPage = (req, res) => {
 
 // POST REGISTER
 export const register = async (req, res) => {
-  // Cek hasil validasi
   const errors = validationResult(req);
 
   if (!errors.isEmpty()) {
     return res.status(422).render("register.ejs", {
       layout: "layouts/auth-layouts.ejs",
       title: "Registrasi",
+
+      user: req.session.user?.username || null,
+
       errors: errors.array(),
       old: req.body,
       msg: [],
@@ -103,15 +104,20 @@ export const register = async (req, res) => {
   }
 
   try {
-    // Hash password
-    const hash = await bcrypt.hash(req.body.password, 10);
+    const { username, email, password } = req.body;
 
-    // Simpan user
-    await User.create({
-      username: req.body.username,
-      email: req.body.email,
+    // Hash password
+    const hash = await bcrypt.hash(password, 10);
+
+    // Simpan user ke MongoDB
+    const newUser = await User.create({
+      username: username.trim(),
+      email: email.trim().toLowerCase(),
       password: hash,
+      role: "user",
     });
+
+    console.log("USER BERHASIL DIBUAT:", newUser._id);
 
     req.flash("msg", "Registrasi sukses, silahkan login");
 
@@ -120,30 +126,21 @@ export const register = async (req, res) => {
     console.error("ERROR REGISTER:", err);
 
     req.flash("error", "Gagal menyimpan data");
+
     return res.redirect("/register");
   }
 };
 
 // LOGOUT
 export const logout = (req, res) => {
-  req.session.destroy(async (err) => {
+  req.session.destroy((err) => {
     if (err) {
       console.error("ERROR LOGOUT:", err);
       return res.redirect("/");
     }
 
-    // Hapus cookie session
     res.clearCookie("connect.sid");
-
-    // Redirect ke login
-    res.redirect("/login");
-
-    // Restart MediaMTX
-    try {
-      await restartMediaMTX();
-    } catch (error) {
-      console.error("ERROR RESTART MEDIAMTX:", error);
-    }
+    return res.redirect("/login");
   });
 };
 
@@ -170,14 +167,6 @@ export const reactLogin = async (req, res) => {
         message: "Akun tidak ditemukan",
       });
     }
-
-    // Hanya admin yang boleh masuk React
-    // if (user.role !== "admin") {
-    //   return res.status(403).json({
-    //     success: false,
-    //     message: "Akses ditolak. Halaman ini khusus administrator.",
-    //   });
-    // }
 
     const match = await bcrypt.compare(password, user.password);
 
@@ -246,7 +235,9 @@ export const reactMe = (req, res) => {
   return res.json({
     success: true,
     user: {
+      id: req.session.user.id,
       username: req.session.user.username,
+      email: req.session.user.email,
       role: req.session.user.role,
     },
   });

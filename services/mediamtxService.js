@@ -1,65 +1,83 @@
 import { spawn } from "child_process";
 import fs from "fs";
 import path from "path";
-import Camera from "../model/cameras.js";
+
+import Camera from "../models/cameras.js";
 
 let mediamtxProcess = null;
 
-// Lokasi project
+// LOKASI PROJECT
 const BASE_DIR = process.cwd();
-
-// Lokasi konfigurasi di folder app
 const CONFIG_PATH = path.join(BASE_DIR, "app", "mediamtx.yml");
-
-// Lokasi executable MediaMTX
 const MEDIAMTX_PATH = path.join(BASE_DIR, "mediamtx.exe");
 
-// Generate konfigurasi MediaMTX
+// GENERATE KONFIGURASI MEDIAMTX
 export async function generateMediaMTX() {
-  const cams = await Camera.find();
+  try {
+    const cams = await Camera.find().lean();
 
-  let config = `webrtc: yes
+    let config = `webrtc: yes
 webrtcAddress: :8889
 
 paths:
 `;
 
-  cams.forEach((cam) => {
-    const id = `cam${cam.id}`;
+    cams.forEach((cam) => {
+      const id = `cam${cam._id}`;
 
-    config += `
+      if (!cam.rtsp) {
+        console.log(`RTSP kamera ${cam._id} tidak tersedia`);
+        return;
+      }
+
+      config += `
   ${id}:
-    source: ${cam.rtsp}
+    source: "${cam.rtsp}"
     sourceProtocol: tcp
     sourceOnDemand: no
     sourceOnDemandCloseAfter: 5s
     sourceOnDemandStartTimeout: 10s
 `;
-  });
+    });
 
-  // Pastikan folder app tersedia
-  fs.mkdirSync(path.dirname(CONFIG_PATH), {
-    recursive: true,
-  });
+    // Pastikan folder app tersedia
+    fs.mkdirSync(path.dirname(CONFIG_PATH), {
+      recursive: true,
+    });
 
-  console.log("DATA CAMERA:");
-  console.log(cams);
+    fs.writeFileSync(CONFIG_PATH, config, "utf8");
 
-  fs.writeFileSync(CONFIG_PATH, config);
+    console.log(`Berhasil generate MediaMTX: ${cams.length} kamera`);
+    console.log("Config:", CONFIG_PATH);
 
-  console.log("MediaMTX config generated:", CONFIG_PATH);
+    return cams.length;
+  } catch (error) {
+    console.error("Gagal generate MediaMTX:", error);
+    throw error;
+  }
 }
 
-// Start MediaMTX
+// START MEDIAMTX
 export function startMediaMTX() {
   if (mediamtxProcess && mediamtxProcess.exitCode === null) {
     console.log("MediaMTX already running");
     return;
   }
 
+  if (!fs.existsSync(MEDIAMTX_PATH)) {
+    console.error("MediaMTX executable tidak ditemukan:", MEDIAMTX_PATH);
+    return;
+  }
+
+  if (!fs.existsSync(CONFIG_PATH)) {
+    console.error("MediaMTX config tidak ditemukan:", CONFIG_PATH);
+    return;
+  }
+
   mediamtxProcess = spawn(MEDIAMTX_PATH, [CONFIG_PATH], {
     cwd: BASE_DIR,
     windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
   });
 
   mediamtxProcess.stdout.on("data", (data) => {
@@ -81,7 +99,7 @@ export function startMediaMTX() {
   });
 }
 
-// Stop MediaMTX
+// STOP MEDIAMTX
 export async function stopMediaMTX() {
   if (!mediamtxProcess) return;
 
@@ -95,9 +113,11 @@ export async function stopMediaMTX() {
   mediamtxProcess = null;
 }
 
-// Restart MediaMTX
+// RESTART MEDIAMTX
 export async function restartMediaMTX() {
   await stopMediaMTX();
+
   await generateMediaMTX();
+
   startMediaMTX();
 }

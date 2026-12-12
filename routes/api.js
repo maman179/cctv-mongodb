@@ -1,6 +1,6 @@
 import express from "express";
-import Camera from "../model/cameras.js";
-import Group from "../model/groups.js";
+import Camera from "../models/cameras.js";
+import Group from "../models/groups.js";
 
 import { adminOnly } from "../middleware/adminOnly.js";
 import { authRequired } from "../middleware/authRequired.js";
